@@ -58,15 +58,15 @@ bool forward_pass(state *z, float* y)
 
 
 
-bool run_forward_passes(state *z, size_t num_layers, float *y)
+bool run_forward_passes(state *z, size_t num_layers, const float *W_out, const float *b_out, float *y)
 {
 	// z->h before ReLU,
 	// y is f(z->h) i.e. where f: ReLu
 	
 	if (!z) return false; 
-	
+	float hidden[M];	
 	for (size_t i = 0; i < num_layers; i++){ 
-		float *output = (i + 1 < num_layers) ? z[i + 1].x : y;
+		float *output = (i + 1 < num_layers) ? z[i + 1].x : hidden;
 		if (!forward_pass(&z[i], output)) return false;
 	}
 
@@ -86,7 +86,15 @@ int main(void)
 	.h = {0.0f, 0.0f}
 	};
 	
-	state layers[NUM_LAYERS] = {0};
+	state layers[2] = {z, z};
+	size_t k = sizeof(layers) / sizeof(layers[0]);
 
+	float W_out[OUT_SIZE * M] = {1.0f, 1.0f};
+	float b_out[OUT_SIZE] = {0.0f};
+	float y[OUT_SIZE] = {0.f};
+
+
+	run_forward_passes(layers, k, W_out, b_out, y); 
+	printf("y is %f\n", y[1]);
 	return 0;
 }
