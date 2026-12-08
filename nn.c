@@ -65,13 +65,10 @@ bool run_forward_passes(state *z, size_t num_layers, float *y)
 	
 	if (!z) return false; 
 	
-	size_t n = sizeof(z->h)/sizeof(z->h[0]);
-
-	state h[num_layers + 1];
-	for (size_t i = 0; i < num_layers; i++){
-		forward_pass(z,h[i].x);
+	for (size_t i = 0; i < num_layers; i++){ 
+		float *output = (i + 1 < num_layers) ? z[i + 1].x : y;
+		if (!forward_pass(&z[i], output)) return false;
 	}
-
 
 	return true;
 }
@@ -89,5 +86,7 @@ int main(void)
 	.h = {0.0f, 0.0f}
 	};
 	
+	state layers[NUM_LAYERS] = {0};
+
 	return 0;
 }
