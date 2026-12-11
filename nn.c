@@ -2,8 +2,8 @@
 #include <math.h>
 #include <stdbool.h>
 #define N 2U
-#define M 2U
-#define OUT_SIZE 1U
+#define M 2
+#define OUT_SIZE 2
 #define NUM_LAYERS 2U
 
 typedef struct {
@@ -58,24 +58,85 @@ bool forward_pass(state *z, float* y)
 
 
 
-bool run_forward_passes(state *z, size_t num_layers, const float *W_out, const float *b_out, float *y)
+bool run_forward_passes(state *z, size_t num_layers, const float *W_out, const float *b_out, float *y, float *hidden)
 {
 	// z->h before ReLU,
 	// y is f(z->h) i.e. where f: ReLu
 	
-	if (!z) return false; 
-	float hidden[M];	
+	if (!z || !W_out || !b_out || !y || !hidden || num_layers == 0) return false; 
 	for (size_t i = 0; i < num_layers; i++){ 
 		float *output = (i + 1 < num_layers) ? z[i + 1].x : hidden;
 		if (!forward_pass(&z[i], output)) return false;
+	}
+		
+	for (size_t i = 0; i < OUT_SIZE; i++){
+
+		float sum = b_out[i];
+		for (size_t j = 0; j < M; j++){
+			sum += W_out[i*M + j] * hidden[j];
+		}
+
+		y[i] = sum;
 	}
 
 	return true;
 }
 
 
+bool mean_square_error(const float *prediction, const float *target, size_t dim, float *msq_error)
+{
+	/* prediction, target are dim-dimensional arrays; msq_error is a pointer of type float*/
+	
+	if (!msq_error || !prediction || !target || dim == 0) return false;
+	
+	float sq_error = 0;
+	for (size_t i=0; i < dim; i++){
+		sq_error += (target[i] - prediction[i])*(target[i] - prediction[i]);
+	}
+	
+	*msq_error = sq_error/(float)dim;
+	return true;
+}
 
 
+bool loss_gradient(const float *prediction, const float *target, size_t dim, float *gradient)
+{
+	/* compute the gradient of each element of prediction/target arrays
+	 * How sensitive is the loss to the prediction y[i]? */
+	if (!prediction || !target || !gradient || dim == 0) {
+		return false;
+	}
+	for (size_t i = 0; i < dim; i++) {
+		gradient[i] = (2*(prediction[i] - target[i])) / (float)dim;
+	}
+	
+	return true;
+}
+
+
+bool output_layer_gradients(const float *gradient, const float *hidden,
+		float *dW_out, float *db_out, size_t grad_dim, size_t neuron_dim)
+{
+	/* How sensitive is the loss to each weight nad bias which produce y[i]? 
+	 * dL/dW = dL/dy * dy/dW*/
+
+	if (!gradient || !hidden || !dW_out || !db_out || 
+			grad_dim == 0 || neuron_dim == 0) return false;
+
+	for (size_t i = 0; i < grad_dim; i++) {
+		db_out[i] = gradient[i];
+		for (size_t j = 0; j < neuron_dim; j++) {
+			dW_out[i * neuron_dim + j] = gradient[i] * hidden[j];		
+		}
+	}
+	return true;
+
+}
+
+bool update_output_layer(float *dW_out, float *db_out, float learn_rate)
+{
+	/* apply one gradient descent step apply one gradient descent step */
+}
 int main(void)
 {
 	
@@ -85,16 +146,48 @@ int main(void)
 	.b = {0.0f, 0.0f},
 	.h = {0.0f, 0.0f}
 	};
+	// Each output neuron uses M weights (one per hidden value) and one bias.
+	// For M = 2 and OUT_SIZE = 1, keep two weights in W_out and one bias in b_out.
+	// float y[OUT_SIZE] = {0}; works for any output count because the loop fills every y[i].
+
+	state layers[NUM_LAYERS] = {z, z};
+
+	float W_out[OUT_SIZE * M] = {10.0f, 1.0f, 0.0f, 10.0f};
+	float b_out[OUT_SIZE] = {1.0f, 2.0f};
+	float y[OUT_SIZE] = {1.f, 1.f};
+	float hidden[M];	
+
+	if (!run_forward_passes(layers, NUM_LAYERS, W_out, b_out, y, hidden)) {
+		return 1;
+	}
+
+	for (size_t i = 0; i < OUT_SIZE; i++){
+		printf("y[%zu] equals.. %f\n", i, y[i]);
+	}
+
+
+	const float target[] = {1.0f, 5.0f};
+	float loss;
+	float gradient[OUT_SIZE];
+
+	if (!mean_square_error(y, target, OUT_SIZE, &loss) || !loss_gradient(y, target, OUT_SIZE, gradient)) {
+		return 1;
+	}
 	
-	state layers[2] = {z, z};
-	size_t k = sizeof(layers) / sizeof(layers[0]);
+	float dW_out[OUT_SIZE * M];
+	float db_out[OUT_SIZE];
 
-	float W_out[OUT_SIZE * M] = {1.0f, 1.0f};
-	float b_out[OUT_SIZE] = {0.0f};
-	float y[OUT_SIZE] = {0.f};
+	if (!output_layer_gradients(gradient, hidden, dW_out, db_out, OUT_SIZE, M)) {
+		return 1;
+	}
+
+	for (size_t i = 0; i < OUT_SIZE; i++) {
+    		for (size_t j = 0; j < M; j++) {
+        		printf("dW_out[%zu,%zu] = %.3f  ", i, j, dW_out[i * M + j]);
+    		}
+    		printf("db_out[%zu] = %.3f\n", i, db_out[i]);
+	}
 
 
-	run_forward_passes(layers, k, W_out, b_out, y); 
-	printf("y is %f\n", y[1]);
 	return 0;
 }
