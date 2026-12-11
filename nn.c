@@ -133,61 +133,97 @@ bool output_layer_gradients(const float *gradient, const float *hidden,
 
 }
 
-bool update_output_layer(float *dW_out, float *db_out, float learn_rate)
+bool update_output_layer(const float *dW_out, const float *db_out, float *W_out, float *b_out,  size_t grad_dim, size_t neuron_dim, float learn_rate)
 {
 	/* apply one gradient descent step apply one gradient descent step */
+	/* We overwrite the old W, b arrays with their updated value */
+
+	if (!dW_out || !db_out || !W_out || !b_out || 
+					grad_dim == 0 ||
+							neuron_dim == 0) {
+		return false;
+	}
+	
+	// update
+	for (size_t i = 0; i < grad_dim; i++) {
+		b_out[i] -= learn_rate * db_out[i];
+
+		for (size_t j=0; j < neuron_dim; j++){
+			W_out[i*neuron_dim + j] -= learn_rate * dW_out[i*neuron_dim + j];
+		}
+	}
+	return true;
 }
+
+
+
 int main(void)
 {
-	
-	state z = {
-	.x = {0.1f, 0.1f},
-	.W = {1.0f, 0.f, 0.f, 1.0f},
-	.b = {0.0f, 0.0f},
-	.h = {0.0f, 0.0f}
-	};
-	// Each output neuron uses M weights (one per hidden value) and one bias.
-	// For M = 2 and OUT_SIZE = 1, keep two weights in W_out and one bias in b_out.
-	// float y[OUT_SIZE] = {0}; works for any output count because the loop fills every y[i].
+    state z = {
+        .x = {0.1f, 0.1f},
+        .W = {1.0f, 0.0f, 0.0f, 1.0f},
+        .b = {0.0f, 0.0f},
+        .h = {0.0f, 0.0f}
+    };
+    state layers[NUM_LAYERS] = {z, z};
 
-	state layers[NUM_LAYERS] = {z, z};
+    /* Each output neuron has M weights and one bias. */
+    float W_out[OUT_SIZE * M] = {10.0f, 1.0f, 0.0f, 10.0f};
+    float b_out[OUT_SIZE] = {1.0f, 2.0f};
+    const float target[OUT_SIZE] = {1.0f, 5.0f};
+    const float learn_rate = 0.1f;
 
-	float W_out[OUT_SIZE * M] = {10.0f, 1.0f, 0.0f, 10.0f};
-	float b_out[OUT_SIZE] = {1.0f, 2.0f};
-	float y[OUT_SIZE] = {1.f, 1.f};
-	float hidden[M];	
+    float hidden[M];
+    float y[OUT_SIZE];
+    float loss;
+    float gradient[OUT_SIZE];
+    float dW_out[OUT_SIZE * M];
+    float db_out[OUT_SIZE];
 
-	if (!run_forward_passes(layers, NUM_LAYERS, W_out, b_out, y, hidden)) {
-		return 1;
-	}
+    /* Forward pass with the original weights and biases. */
+    if (!run_forward_passes(layers, NUM_LAYERS, W_out, b_out, y, hidden)) {
+        return 1;
+    }
+    if (!mean_square_error(y, target, OUT_SIZE, &loss)) {
+        return 1;
+    }
 
-	for (size_t i = 0; i < OUT_SIZE; i++){
-		printf("y[%zu] equals.. %f\n", i, y[i]);
-	}
+    printf("Loss before update: %.5f\n", loss);
+    for (size_t i = 0; i < OUT_SIZE; i++) {
+        for (size_t j = 0; j < M; j++) {
+            printf("W_out[%zu,%zu] = %.3f  ", i, j, W_out[i * M + j]);
+        }
+        printf("b_out[%zu] = %.3f\n", i, b_out[i]);
+    }
 
+    /* Compute gradients and take one output-layer update step. */
+    if (!loss_gradient(y, target, OUT_SIZE, gradient)) {
+        return 1;
+    }
+    if (!output_layer_gradients(gradient, hidden, dW_out, db_out, OUT_SIZE, M)) {
+        return 1;
+    }
+    if (!update_output_layer(dW_out, db_out, W_out, b_out, OUT_SIZE, M, learn_rate)) {
+        return 1;
+    }
 
-	const float target[] = {1.0f, 5.0f};
-	float loss;
-	float gradient[OUT_SIZE];
+    /* Run the same input again to measure the effect of the update. */
+    if (!run_forward_passes(layers, NUM_LAYERS, W_out, b_out, y, hidden)) {
+        return 1;
+    }
+    if (!mean_square_error(y, target, OUT_SIZE, &loss)) {
+        return 1;
+    }
 
-	if (!mean_square_error(y, target, OUT_SIZE, &loss) || !loss_gradient(y, target, OUT_SIZE, gradient)) {
-		return 1;
-	}
-	
-	float dW_out[OUT_SIZE * M];
-	float db_out[OUT_SIZE];
+    printf("\nLoss after update: %.5f\n", loss);
+    for (size_t i = 0; i < OUT_SIZE; i++) {
+        for (size_t j = 0; j < M; j++) {
+            printf("W_out[%zu,%zu] = %.3f  ", i, j, W_out[i * M + j]);
+        }
+        printf("b_out[%zu] = %.3f  y[%zu] = %.4f\n", i, b_out[i], i, y[i]);
+    }
 
-	if (!output_layer_gradients(gradient, hidden, dW_out, db_out, OUT_SIZE, M)) {
-		return 1;
-	}
-
-	for (size_t i = 0; i < OUT_SIZE; i++) {
-    		for (size_t j = 0; j < M; j++) {
-        		printf("dW_out[%zu,%zu] = %.3f  ", i, j, dW_out[i * M + j]);
-    		}
-    		printf("db_out[%zu] = %.3f\n", i, db_out[i]);
-	}
-
-
-	return 0;
+    return 0;
 }
+
+
