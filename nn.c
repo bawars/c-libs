@@ -14,10 +14,8 @@ typedef struct {
 } state;
 
 
-bool weighted_sum(state *z)
+static void weighted_sum(state *z)
 {
-	if (!z) return false;
-	
 	float sum = 0.f;
 	for (size_t i = 0; i < DIM_HIDDEN; i++){	
 		sum = z->b[i];
@@ -26,47 +24,39 @@ bool weighted_sum(state *z)
 		}
 		z->h[i] = sum;
 	}
-	return true;
 }
 
-bool relu(const float *h, float* y)
+static float relu(const float h)
 {
-	if (!h || !y) return false;
-
-	*y = (*h < 0) ? 0 : *h;
-	return true;
+	float y;
+	y = (h < 0) ? 0 : h;
+	return y;
 }
 
 
 
 
 /* make one forward pass */
-bool forward_pass(state *z, float* y)
+static void forward_pass(state *z, float *y)
 {
-        if (!z || !y) return false;
-
         /* get first raw output z = Wx + b */
         weighted_sum(z); // populates h in state struct, which is fed into ReLU;
 
 	size_t k = sizeof(z->h)/sizeof(z->h[0]);
         for (size_t i = 0; i < k; i++) {
-                relu(&z->h[i], &y[i]);
+        	y[i] = relu(z->h[i]);
 
         }
-        return true;
 }
 
 
 
-bool run_forward_passes(state *z, size_t num_layers, const float *W_out, const float *b_out, float *y, float *hidden)
+static void run_forward_passes(state *z, size_t num_layers, const float *W_out, const float *b_out, float *y, float *hidden)
 {
-	// z->h before ReLU,
-	// y is f(z->h) i.e. where f: ReLu
 	
-	if (!z || !W_out || !b_out || !y || !hidden || num_layers == 0) return false; 
 	for (size_t i = 0; i < num_layers; i++){ 
 		float *output = (i + 1 < num_layers) ? z[i + 1].x : hidden;
-		if (!forward_pass(&z[i], output)) return false;
+		forward_pass(&z[i], output);
 	}
 		
 	for (size_t i = 0; i < DIM_OUT; i++){
@@ -78,50 +68,38 @@ bool run_forward_passes(state *z, size_t num_layers, const float *W_out, const f
 
 		y[i] = sum;
 	}
-
-	return true;
 }
 
 
-bool mean_square_error(const float *prediction, const float *target, size_t dim, float *msq_error)
+static float mean_square_error(const float *prediction, const float *target, size_t dim)
 {
-	/* prediction, target are dim-dimensional arrays; msq_error is a pointer of type float*/
+	/* prediction, target are dim-dimensional arrays; */
 	
-	if (!msq_error || !prediction || !target || dim == 0) return false;
-	
-	float sq_error = 0;
+	float sq_error = 0.f;
 	for (size_t i=0; i < dim; i++){
 		sq_error += (target[i] - prediction[i])*(target[i] - prediction[i]);
 	}
 	
-	*msq_error = sq_error/(float)dim;
-	return true;
+	sq_error /= (float)dim;
+	return sq_error;
 }
 
 
-bool loss_gradient(const float *prediction, const float *target, size_t dim, float *gradient)
+static void loss_gradient(const float *prediction, const float *target, size_t dim, float *gradient)
 {
 	/* compute the gradient of each element of prediction/target arrays
 	 * How sensitive is the loss to the prediction y[i]? */
-	if (!prediction || !target || !gradient || dim == 0) {
-		return false;
-	}
 	for (size_t i = 0; i < dim; i++) {
-		gradient[i] = (2*(prediction[i] - target[i])) / (float)dim;
+		gradient[i] = (2.0f*(prediction[i] - target[i])) / (float)dim;
 	}
-	
-	return true;
 }
 
 
-bool output_layer_gradients(const float *gradient, const float *hidden,
+static void output_layer_gradients(const float *gradient, const float *hidden,
 		float *dW_out, float *db_out, size_t grad_dim, size_t neuron_dim)
 {
 	/* How sensitive is the loss to each weight nad bias which produce y[i]? 
 	 * dL/dW = dL/dy * dy/dW*/
-
-	if (!gradient || !hidden || !dW_out || !db_out || 
-			grad_dim == 0 || neuron_dim == 0) return false;
 
 	for (size_t i = 0; i < grad_dim; i++) {
 		db_out[i] = gradient[i];
@@ -129,20 +107,13 @@ bool output_layer_gradients(const float *gradient, const float *hidden,
 			dW_out[i * neuron_dim + j] = gradient[i] * hidden[j];		
 		}
 	}
-	return true;
-
 }
 
-bool update_output_layer(const float *dW_out, const float *db_out, float *W_out, float *b_out,  size_t grad_dim, size_t neuron_dim, float learn_rate)
+static void update_output_layer(const float *dW_out, const float *db_out, float *W_out, float *b_out,  size_t grad_dim, size_t neuron_dim, float learn_rate)
 {
 	/* apply one gradient descent step apply one gradient descent step */
 	/* We overwrite the old W, b arrays with their updated value */
 
-	if (!dW_out || !db_out || !W_out || !b_out || 
-					grad_dim == 0 ||
-							neuron_dim == 0) {
-		return false;
-	}
 	
 	// update
 	for (size_t i = 0; i < grad_dim; i++) {
@@ -152,78 +123,59 @@ bool update_output_layer(const float *dW_out, const float *db_out, float *W_out,
 			W_out[i*neuron_dim + j] -= learn_rate * dW_out[i*neuron_dim + j];
 		}
 	}
-	return true;
 }
 
 
-
-bool run_N_updates(state z[], 
-		float *W_out, 
-		float *b_out,
-		const float *target,
-		const float learn_rate,
-		size_t N_iter
-		) 
+bool run_N_updates(state z[], float *W_out, float *b_out,
+                   const float *target, const float learn_rate,
+                   size_t N_iter)
 {
-	float hidden[DIM_HIDDEN];
-	float y[DIM_OUT];
-	float loss;
-	float gradient[DIM_OUT];
-	float dW_out[DIM_HIDDEN * DIM_OUT];
-	float db_out[DIM_OUT];
-	
-	if (z == NULL || W_out == NULL || b_out == NULL || target == NULL || NUM_LAYERS == 0) {
-		return false;
-	}
-	
-	for (size_t i = 0; i < N_iter; i++) {
-		if (!run_forward_passes(z, NUM_LAYERS, W_out, b_out, y, hidden)) {
-			return false;
-		}
+    if (z == NULL || W_out == NULL ||
+        b_out == NULL || target == NULL) {
+        return false;
+    }
 
-//		if (i%10 == 0) {
-//			if (!mean_square_error(y, target, DIM_OUT, &loss)) {
-//					return false;
-//			}
-//				printf("Loss at %zu'th iteration: %e\n", i, loss);
-//		}
-		
-		if (!loss_gradient(y, target, DIM_OUT, gradient)) {
-			return false;
-		}
+    float hidden[DIM_HIDDEN];
+    float y[DIM_OUT];
+    float gradient[DIM_OUT];
+    float dW_out[DIM_OUT * DIM_HIDDEN];
+    float db_out[DIM_OUT];
+    float loss;
 
-		if (!output_layer_gradients(gradient, hidden, dW_out, db_out, DIM_OUT, DIM_HIDDEN)) {
-			return false;
-		}
+    for (size_t i = 0; i < N_iter; i++) {
 
-		if (!update_output_layer(dW_out, db_out, W_out, b_out, DIM_OUT, DIM_HIDDEN, learn_rate)) {
-			return false;
-		}
+        run_forward_passes(z, NUM_LAYERS, W_out, b_out, y, hidden);
 
-	}	
+        if (i % 10 == 0) {
+            loss = mean_square_error(y, target, DIM_OUT);
+            printf("Loss after %zu updates: %e\n", i, loss);
+        }
 
-	
-	if (!run_forward_passes(z, NUM_LAYERS, W_out, b_out, y, hidden)) {
-		return false;
-	}
+        loss_gradient(y, target, DIM_OUT, gradient);
 
-	if (!mean_square_error(y, target, DIM_OUT, &loss)) {
-		return false;
-	}
+        output_layer_gradients(gradient, hidden, dW_out, db_out,
+                               DIM_OUT, DIM_HIDDEN);
 
-	printf("\n");
-	printf("------ Final Data -------\n");
-	printf("--- MSE:     %e\n", loss);
-	printf("\n");
+        update_output_layer(dW_out, db_out, W_out, b_out,
+                            DIM_OUT, DIM_HIDDEN, learn_rate);
+    }
 
-	for (size_t i = 0; i < DIM_OUT; i++) {
-		printf("--- PREDICTED[%zu]:     %f\n"
-			"--- TARGET[%zu]:     %f\n",i, y[i], i,target[i]);
-	}
+    /* Final evaluation */
+    run_forward_passes(z, NUM_LAYERS, W_out, b_out, y, hidden);
+    loss = mean_square_error(y, target, DIM_OUT);
 
-	return true;
+    printf("\n------ Final Data -------\n");
+    printf("--- MSE:     %e\n\n", loss);
 
+    for (size_t i = 0; i < DIM_OUT; i++) {
+        printf("--- PREDICTED[%zu]:     %f\n"
+               "--- TARGET[%zu]:        %f\n",
+               i, y[i], i, target[i]);
+    }
+
+    return true;
 }
+
 int main(void)
 {
     state z = {
