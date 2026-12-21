@@ -3,7 +3,6 @@
 /* Library for matrix multiplication. 
  * (mxn) (pxq) for any integers m,n,p,q*/
 
-
 static bool mat_is_valid(const Mat *matrix)
 {
 	if 	(
@@ -21,21 +20,21 @@ static bool mat_is_valid(const Mat *matrix)
 
 static bool mat_binary_args_valid(const Mat *A, const Mat *B, const Mat *out)
 {
-    if (!mat_is_valid(A) || !mat_is_valid(B) || !mat_is_valid(out)) {
-        return false;
-    }
+	if (!mat_is_valid(A) || !mat_is_valid(B) || !mat_is_valid(out)) {
+		return false;
+	}
 
-    if (A->data == out->data || B->data == out->data) {
-        return false;
-    }
+	if (A->data == out->data || B->data == out->data) {
+		return false;
+	}
 
-    return true;
+	return true;
 }
 
 static bool mat_same_shape(const Mat *A, const Mat *B)
 {
-    return A->rows == B->rows &&
-           A->cols == B->cols &&
+	return A->rows == B->rows &&
+		A->cols == B->cols;
 }
 
 
@@ -59,10 +58,10 @@ bool mat_mul(const Mat *A, const Mat *B, Mat *out)
 			float a = A->data[i * A->cols + k];
 			for (size_t j = 0; j < (B->cols); j++){
 				out->data[i*(out->cols) + j] += a * B->data[k * B->cols + j];
-		 	}
+			}
 
 		}
-	 }
+	}
 	return true;
 }
 
@@ -72,8 +71,9 @@ bool mat_add(const Mat *A, const Mat *B, Mat *out)
 {
 	
 	if (!mat_binary_args_valid(A, B, out) ||
-		!mat_same_shape(A, B)) {
-   		 return false;
+		!mat_same_shape(A, B) ||
+		!mat_same_shape(A, out)) {
+		return false;
 	}
 
 	for (size_t i = 0; i < A->rows * A->cols; i++) {
@@ -89,7 +89,8 @@ bool mat_sub(const Mat *A, const Mat *B, Mat *out)
 {
 	
 	if (!mat_binary_args_valid(A, B, out) ||
-		!mat_same_shape(A, B)) {
+		!mat_same_shape(A, B) ||
+		!mat_same_shape(A, out)) {
 		return false;
 	}
 
@@ -97,18 +98,78 @@ bool mat_sub(const Mat *A, const Mat *B, Mat *out)
 		out->data[i] = A->data[i] - B->data[i];
 	}
 
-	return false;
+	return true;
 }
 
 bool mat_scale(const Mat *A, const float c, Mat *out)
 {
 	if (!mat_is_valid(A) ||
-		!mat_is_valid(out)) {
+	!mat_is_valid(out)) {
 			return false;
 		}
 
 	if (!mat_same_shape(A, out)) {
 		return false;
 	}
+
+	for (size_t i = 0; i < A->rows * A->cols; i++) {
+		out->data[i] = c*A->data[i];
+	}
+
+	return true;
+
+}
+
+
+bool mat_transpose(const Mat *A, Mat *A_T)
+{
+	/* We want to turn a row into a column (and vice versa) */
+	
+	if (!(mat_is_valid(A) && mat_is_valid(A_T))) {
+		return false;
+	}
+	// check for dimensions
+	if ((A->rows != A_T->cols) || (A->cols != A_T->rows)) {
+		return false;
+	}
+	
+	// check pointers distinct
+	if (A->data == A_T->data) {
+		return false;
+	}
+
+	const size_t A_rows = A->rows;
+	const size_t A_cols = A->cols;
+	
+
+	// perform transposition
+	for (size_t i = 0; i < A_rows; i++) {
+		for (size_t j = 0; j < A_cols; j++) {
+			A_T->data[j*A_rows + i] = A->data[i*A_cols + j];
+		}
+	}
+
+	return true;
+}
+
+/* Perform elementwise multiplication of two matrices.
+ * Cij = Aij * Bij */
+bool mat_elem_mul(const Mat *A, const Mat *B, Mat *out)
+{
+
+	if (!(mat_binary_args_valid(A,B, out))) {
+		return false;
+	}
+
+	if (!(mat_same_shape(A,B) &&
+		mat_same_shape(A, out))) {
+		return false;
+	}
+
+	for (size_t i = 0; i < A->rows * A->cols; i++) {
+		out->data[i] = A->data[i] * B->data[i];
+	}
+
+	return true;
 
 }
