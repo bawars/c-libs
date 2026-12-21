@@ -231,27 +231,48 @@ bool run_N_updates(state z[], float *W_out, float *b_out,
 
 int main(void)
 {
-    state z = {
-        .x = {0.1f, 0.1f},
-        .W = {1.0f, 0.0f, 0.0f, 1.0f},
-        .b = {0.0f, 0.0f},
-        .h = {0.0f, 0.0f}
-    };
-    state layers[NUM_LAYERS] = {z, z};
+    float x[] = {0.1f, 0.1f};
+    Mat X = {.rows = 1, .cols = 2, .data = x};
 
-    /* Each output neuron has DIM_HIDDEN weights and one bias. */
-    float W_out[DIM_OUT * DIM_HIDDEN] = {10.0f, 1.0f, 0.0f, 10.0f};
-    float b_out[DIM_OUT] = {1.0f, 2.0f};
-    const float target[DIM_OUT] = {1.0f, 5.0f};
-    const float learn_rate = 0.1f;
-    size_t N_iter = 100;
-	
-    if (!run_N_updates(layers, W_out, b_out, target, learn_rate, N_iter)) {
-	return 1;
+    float W0[] = {1.0f, 0.0f, 0.0f, 1.0f};
+    float b0[] = {0.0f, 0.0f};
+    float H0[2];
+
+    float W1[] = {1.0f, 0.0f, 0.0f, 1.0f};
+    float b1[] = {0.0f, 0.0f};
+    float H1[2];
+
+    float W2[] = {10.0f, 0.0f, 1.0f, 10.0f};
+    float b2[] = {1.0f, 2.0f};
+    float H2[2];
+
+    Layer net[3] = {
+        {
+            .W = {.rows = 2, .cols = 2, .data = W0},
+            .b = {.rows = 1, .cols = 2, .data = b0},
+            .H = {.rows = 1, .cols = 2, .data = H0},
+            .relu = true
+        },
+        {
+            .W = {.rows = 2, .cols = 2, .data = W1},
+            .b = {.rows = 1, .cols = 2, .data = b1},
+            .H = {.rows = 1, .cols = 2, .data = H1},
+            .relu = true
+        },
+        /* output layer */
+        {
+            .W = {.rows = 2, .cols = 2, .data = W2},
+            .b = {.rows = 1, .cols = 2, .data = b2},
+            .H = {.rows = 1, .cols = 2, .data = H2},
+            .relu = false
+        },
+    };
+
+    if (!forward(net, 3, &X)) {
+        return 1;
     }
 
-
-
+    printf("prediction: %f %f\n", H2[0], H2[1]);
 
     return 0;
 }
