@@ -182,3 +182,50 @@ bool mat_elem_mul(const Mat *A, const Mat *B, Mat *out)
 	return true;
 
 }
+
+/* Add a 1 x cols row vector to every row of A */
+bool mat_add_row(const Mat *A, const Mat *row, Mat *out)
+{
+	if (!mat_binary_args_valid(A, row, out) ||
+			!mat_same_shape(A, out) ||
+			row->rows != 1 ||
+			row->cols != A->cols) {
+				return false;
+			}
+
+	if (row->data == out->data) {
+		return false;
+	}
+
+	for (size_t i = 0; i < A->rows; i++) {
+		for (size_t j = 0; j < A->cols; j++) {
+			out->data[i * A->cols + j] = A->data[i * A->cols + j] + row->data[j];
+		}
+	}
+
+	return true;
+}
+
+/* Add all rows of A together into a 1 x cols row vector. */
+bool mat_sum_rows(const Mat *A, Mat *out)
+{
+	if (!mat_is_valid(A) || !mat_is_valid(out)) {
+		return false;
+	}
+
+	if (out->rows != 1 || out->cols != A->cols || A->data == out->data) {
+		return false;
+	}
+
+	for (size_t j = 0; j < A->cols; j++) {
+		out->data[j] = 0.f;
+	}
+
+	for (size_t i = 0; i < A->rows; i++) {
+		for (size_t j = 0; j < A->cols; j++) {
+			out->data[j] += A->data[i * A->cols + j];
+		}
+	}
+
+	return true;
+}
