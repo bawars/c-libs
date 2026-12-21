@@ -1,10 +1,21 @@
 #include <stdio.h>
 #include <math.h>
 #include <stdbool.h>
+
+#include "matrix.h"
+
 #define N 2U
 #define DIM_HIDDEN 2
 #define DIM_OUT 2
 #define NUM_LAYERS 2U
+
+/* Struct holds what one layer uses in H = XW + b */
+typedef struct {
+    Mat W; /* inputs x neurons */
+    Mat b; /* 1 x neurons */
+    Mat H; /* samples x neurons */
+    bool relu; 
+} Layer;
 
 typedef struct {
 	float x[N];
@@ -12,6 +23,8 @@ typedef struct {
 	float b[DIM_HIDDEN];
 	float h[DIM_HIDDEN];
 } state;
+
+
 
 
 static void weighted_sum(state *z)
