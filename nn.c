@@ -15,6 +15,7 @@ typedef struct {
     Mat b; /* 1 x neurons */
     Mat H; /* samples x neurons */
     bool relu; 
+    Mat delta; /* samples x neurons: the error*/
 } Layer;
 
 typedef struct {
@@ -147,6 +148,19 @@ static void loss_gradient(const float *prediction, const float *target, size_t d
 	}
 }
 
+static bool output_error(Layer *layer, const Mat *T)
+{
+    if (!mat_sub(&layer->H, T, &layer->delta)) {
+        return false;
+    }
+    float scale = 2.0f / (float)(T->rows * T->cols);
+
+    if (!mat_scale(&layer->delta, scale, &layer->delta)) {
+        return false;
+    }
+
+    return true;
+}
 
 static void output_layer_gradients(const float *gradient, const float *hidden,
 		float *dW_out, float *db_out, size_t grad_dim, size_t neuron_dim)
@@ -245,6 +259,7 @@ int main(void)
     float W2[] = {10.0f, 0.0f, 1.0f, 10.0f};
     float b2[] = {1.0f, 2.0f};
     float H2[2];
+    float D2[2];
 
     Layer net[3] = {
         {
@@ -264,6 +279,7 @@ int main(void)
             .W = {.rows = 2, .cols = 2, .data = W2},
             .b = {.rows = 1, .cols = 2, .data = b2},
             .H = {.rows = 1, .cols = 2, .data = H2},
+            .delta = {.rows = 1, .cols = 2, .data = D2},
             .relu = false
         },
     };
@@ -273,6 +289,18 @@ int main(void)
     }
 
     printf("prediction: %f %f\n", H2[0], H2[1]);
+
+    float target[] = {1.0f, 5.0f};
+    Mat T = {.rows = 1, .cols = 2, .data = target};
+
+    float mse = mean_square_error(&H2[0], &target[0], 2);
+    printf("mse = %f\n", mse);
+
+    if (!output_error(&net[2], &T)) {
+        return 1;
+    }
+
+    printf("output error: %f %f\n", D2[0], D2[1]);
 
     return 0;
 }
