@@ -25,8 +25,6 @@ typedef struct {
 } state;
 
 
-
-
 static void weighted_sum(state *z)
 {
 	float sum = 0.f;
@@ -47,6 +45,48 @@ static float relu(const float h)
 }
 
 
+
+static bool layer_forward(Layer *layer, const Mat *X)
+{
+    if (!mat_mul(X, &layer->W, &layer->H)) {
+        return false;
+    }
+
+    if (!mat_add_row(&layer->H, &layer->b, &layer->H)) {
+        return false;
+    }
+
+    size_t rows = layer->H.rows;
+    size_t cols = layer->H.cols;
+
+    if (layer->relu) {
+       for (size_t i = 0; i < rows*cols; i++) {
+            layer->H.data[i] = relu(layer->H.data[i]);
+        }
+    }
+
+    return true;
+}
+
+
+static bool forward(Layer *layers, size_t n, const Mat *X)
+{
+    if (!layers || !X || n == 0) {
+        return false;
+    }
+
+    if (!layer_forward(&layers[0], X)) {
+        return false;
+    }
+
+    for (size_t i = 1; i < n; i++) {
+        if (!layer_forward(&layers[i], &layers[i-1].H)) {
+            return false;
+        }
+    }
+
+    return true;
+}
 
 
 /* make one forward pass */
