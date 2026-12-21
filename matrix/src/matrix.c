@@ -20,15 +20,7 @@ static bool mat_is_valid(const Mat *matrix)
 
 static bool mat_binary_args_valid(const Mat *A, const Mat *B, const Mat *out)
 {
-	if (!mat_is_valid(A) || !mat_is_valid(B) || !mat_is_valid(out)) {
-		return false;
-	}
-
-	if (A->data == out->data || B->data == out->data) {
-		return false;
-	}
-
-	return true;
+	return mat_is_valid(A) && mat_is_valid(B) && mat_is_valid(out);
 }
 
 static bool mat_same_shape(const Mat *A, const Mat *B)
@@ -47,6 +39,23 @@ bool mat_mul(const Mat *A, const Mat *B, Mat *out)
 		out->rows != A->rows ||
 		out->cols != B->cols) {
 		return false;
+	}
+
+	// check against same memory address for A,B and out
+	if (A->data == out->data || B->data == out->data) {
+		return false;
+	}
+
+	/* matrix * column vector special case */
+	if (B->cols == 1) {
+		for (size_t i = 0; i < A->rows; i++) {
+			float sum = 0.f;
+			for (size_t j = 0; j < A->cols; j++) {
+				sum += A->data[i * A->cols + j] * B->data[j];
+			}
+			out->data[i] = sum;
+		}
+		return true;
 	}
 
 	for (size_t i = 0; i < (A->rows); i++){
