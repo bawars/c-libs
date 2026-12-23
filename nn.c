@@ -4,10 +4,10 @@
 
 #include "matrix.h"
 
-#define N 2U
+#define N 3U
 #define DIM_HIDDEN 2
-#define DIM_OUT 2
 #define NUM_LAYERS 2U
+#define DIM_OUT 1
 
 /* Struct holds what one layer uses in H = XW + b */
 typedef struct {
@@ -16,27 +16,13 @@ typedef struct {
     Mat H; /* samples x neurons */
     bool relu; 
     Mat delta; /* samples x neurons: the error*/
+    Mat dW; /* same shape as W (its derivative)*/
+    Mat db; /* same shape as b */
+    Mat AT; /* transpose of current layers input; inputs x samples (n_in x S)*/
+    Mat WT; /* transpose of W (neurons x input) (n x n_in)*/
 } Layer;
 
-typedef struct {
-	float x[N];
-	float W[DIM_HIDDEN*N];
-	float b[DIM_HIDDEN];
-	float h[DIM_HIDDEN];
-} state;
 
-
-static void weighted_sum(state *z)
-{
-	float sum = 0.f;
-	for (size_t i = 0; i < DIM_HIDDEN; i++){	
-		sum = z->b[i];
-		for (size_t j = 0; j < N; j++){
-			sum += (z->W[i*N + j])*(z->x[j]);	
-		}
-		z->h[i] = sum;
-	}
-}
 
 static float relu(const float h)
 {
@@ -44,7 +30,6 @@ static float relu(const float h)
 	y = (h < 0) ? 0 : h;
 	return y;
 }
-
 
 
 static bool layer_forward(Layer *layer, const Mat *X)
@@ -90,64 +75,37 @@ static bool forward(Layer *layers, size_t n, const Mat *X)
 }
 
 
-/* make one forward pass */
-static void forward_pass(state *z, float *y)
+
+/* current layers calculated mean square loss */
+static bool mse_loss(const Mat *H, const Mat *T, float *loss)
 {
-        /* get first raw output z = Wx + b */
-        weighted_sum(z); // populates h in state struct, which is fed into ReLU;
 
-	size_t k = sizeof(z->h)/sizeof(z->h[0]);
-        for (size_t i = 0; i < k; i++) {
-        	y[i] = relu(z->h[i]);
+    if (!(H && T && loss &&
+        H->data && T->data)) {
+        return false;
+    }
 
+    if (H->rows != T->rows || 
+        H->cols != T->cols) {
+            return false;
         }
+    
+    float sum = 0.f;
+    size_t rows = H->rows;
+    size_t cols = H->cols;
+
+    for (size_t i = 0; i < rows * cols; i++) {
+        sum += (H->data[i] - T->data[i])*(H->data[i] - T->data[i]);
+    }
+
+    *loss = sum / (rows*cols);
+    return true;
+
+
 }
 
 
-
-static void run_forward_passes(state *z, size_t num_layers, const float *W_out, const float *b_out, float *y, float *hidden)
-{
-	
-	for (size_t i = 0; i < num_layers; i++){ 
-		float *output = (i + 1 < num_layers) ? z[i + 1].x : hidden;
-		forward_pass(&z[i], output);
-	}
-		
-	for (size_t i = 0; i < DIM_OUT; i++){
-
-		float sum = b_out[i];
-		for (size_t j = 0; j < DIM_HIDDEN; j++){
-			sum += W_out[i*DIM_HIDDEN + j] * hidden[j];
-		}
-
-		y[i] = sum;
-	}
-}
-
-
-static float mean_square_error(const float *prediction, const float *target, size_t dim)
-{
-	/* prediction, target are dim-dimensional arrays; */
-	
-	float sq_error = 0.f;
-	for (size_t i=0; i < dim; i++){
-		sq_error += (target[i] - prediction[i])*(target[i] - prediction[i]);
-	}
-	
-	sq_error /= (float)dim;
-	return sq_error;
-}
-
-
-static void loss_gradient(const float *prediction, const float *target, size_t dim, float *gradient)
-{
-	/* compute the gradient of each element of prediction/target arrays
-	 * How sensitive is the loss to the prediction y[i]? */
-	for (size_t i = 0; i < dim; i++) {
-		gradient[i] = (2.0f*(prediction[i] - target[i])) / (float)dim;
-	}
-}
-
+/* The final layers error/delta is written */
 static bool output_error(Layer *layer, const Mat *T)
 {
     if (!mat_sub(&layer->H, T, &layer->delta)) {
@@ -162,82 +120,122 @@ static bool output_error(Layer *layer, const Mat *T)
     return true;
 }
 
-static void output_layer_gradients(const float *gradient, const float *hidden,
-		float *dW_out, float *db_out, size_t grad_dim, size_t neuron_dim)
+/* edits delta in place where H[i] == 0 */
+static bool relu_backward(Mat *delta, const Mat *H)
 {
-	/* How sensitive is the loss to each weight nad bias which produce y[i]? 
-	 * dL/dW = dL/dy * dy/dW*/
-
-	for (size_t i = 0; i < grad_dim; i++) {
-		db_out[i] = gradient[i];
-		for (size_t j = 0; j < neuron_dim; j++) {
-			dW_out[i * neuron_dim + j] = gradient[i] * hidden[j];		
-		}
-	}
-}
-
-static void update_output_layer(const float *dW_out, const float *db_out, float *W_out, float *b_out,  size_t grad_dim, size_t neuron_dim, float learn_rate)
-{
-	/* apply one gradient descent step apply one gradient descent step */
-	/* We overwrite the old W, b arrays with their updated value */
-
-	
-	// update
-	for (size_t i = 0; i < grad_dim; i++) {
-		b_out[i] -= learn_rate * db_out[i];
-
-		for (size_t j=0; j < neuron_dim; j++){
-			W_out[i*neuron_dim + j] -= learn_rate * dW_out[i*neuron_dim + j];
-		}
-	}
-}
-
-
-bool run_N_updates(state z[], float *W_out, float *b_out,
-                   const float *target, const float learn_rate,
-                   size_t N_iter)
-{
-    if (z == NULL || W_out == NULL ||
-        b_out == NULL || target == NULL) {
+    if (!delta || !H ||
+    !H->data || !delta->data) {
         return false;
     }
 
-    float hidden[DIM_HIDDEN];
-    float y[DIM_OUT];
-    float gradient[DIM_OUT];
-    float dW_out[DIM_OUT * DIM_HIDDEN];
-    float db_out[DIM_OUT];
-    float loss;
-
-    for (size_t i = 0; i < N_iter; i++) {
-
-        run_forward_passes(z, NUM_LAYERS, W_out, b_out, y, hidden);
-
-        if (i % 10 == 0) {
-            loss = mean_square_error(y, target, DIM_OUT);
-            printf("Loss after %zu updates: %e\n", i, loss);
+    if (delta->rows != H->rows ||
+        delta->cols != H->cols) {
+            return false;
         }
-
-        loss_gradient(y, target, DIM_OUT, gradient);
-
-        output_layer_gradients(gradient, hidden, dW_out, db_out,
-                               DIM_OUT, DIM_HIDDEN);
-
-        update_output_layer(dW_out, db_out, W_out, b_out,
-                            DIM_OUT, DIM_HIDDEN, learn_rate);
+    
+    for (size_t i = 0; i < delta->rows * delta->cols; i++) {
+        if (H->data[i] <= 0) {
+            delta->data[i] = 0;
+        }
     }
 
-    /* Final evaluation */
-    run_forward_passes(z, NUM_LAYERS, W_out, b_out, y, hidden);
-    loss = mean_square_error(y, target, DIM_OUT);
+    return true;
+}
 
-    printf("\n------ Final Data -------\n");
-    printf("--- MSE:     %e\n\n", loss);
+static bool layer_backward(Layer *layer, const Mat *A, Layer *prev)
+{
+    if (!layer || !A) {
+        return false;
+    }
 
-    for (size_t i = 0; i < DIM_OUT; i++) {
-        printf("--- PREDICTED[%zu]:     %f\n"
-               "--- TARGET[%zu]:        %f\n",
-               i, y[i], i, target[i]);
+    if (!mat_transpose(A, &layer->AT)) {
+        return false;
+    }
+    // how L changes with each weight; dW = A^T * delta
+    if (!mat_mul(&layer->AT, &layer->delta, &layer->dW)) {
+        return false;
+    }
+
+    // sum the rows of delta 
+    if (!mat_sum_rows(&layer->delta, &layer->db)) {
+        return false;
+    }
+
+
+    // pass error back into the previous layer; skip the first layer
+    if (!prev) {
+        return true;
+    }
+
+    if (!mat_transpose(&layer->W, &layer->WT)) {
+        return false;
+    }
+
+    if (!mat_mul(&layer->delta, &layer->WT, &prev->delta)) {  //   dL/dH_prev
+        return false;
+    }
+
+    if (prev->relu &&
+        !relu_backward(&prev->delta, &prev->H)) {   // dL/dz_prev
+        return false;
+    }
+
+    
+
+    return true;
+}
+
+/* run layer_backward on every layer of our network. the full backpass */
+static bool backward(Layer *layers, size_t n, const Mat *X)
+{
+
+    if (!layers || !X || n == 0) {
+        return false;
+    }
+
+    // last layer down to layer 1
+    for (size_t i = n - 1; i >= 1; i--) {
+        if (!layer_backward(&layers[i], &layers[i-1].H, &layers[i-1])) {
+            return false;
+        }
+    }
+
+    // handle i=0 case, input layer. prev (3rd arg) is NULL
+    if (!layer_backward(&layers[0], X, NULL)) {
+        return false;
+    } 
+    
+    return true;
+}
+
+
+/* one gradient descent step on every layer: W = W - lr*dW, b = b - lr*db */
+static bool update(Layer *layers, size_t n, float lr)
+{
+    if (!layers || n == 0) {
+        return false;
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        Layer *layer = &layers[i];
+
+        // W = W - lr * dW
+        if (!mat_scale(&layer->dW, lr, &layer->dW)) {
+            return false;
+        }
+
+        if (!mat_sub(&layer->W, &layer->dW, &layer->W)) {
+            return false;
+        }
+
+        // b = b - lr * db
+        if (!mat_scale(&layer->db, lr, &layer->db)) {
+            return false;
+        }
+
+        if (!mat_sub(&layer->b, &layer->db, &layer->b)) {
+            return false;
+        }
     }
 
     return true;
@@ -245,62 +243,75 @@ bool run_N_updates(state z[], float *W_out, float *b_out,
 
 int main(void)
 {
-    float x[] = {0.1f, 0.1f};
-    Mat X = {.rows = 1, .cols = 2, .data = x};
+    /* input and target: 1 sample */
+    float x[] = {1.0f, 2.0f, 3.0f};
+    float t[] = {1.0f};
 
-    float W0[] = {1.0f, 0.0f, 0.0f, 1.0f};
-    float b0[] = {0.0f, 0.0f};
-    float H0[2];
+    Mat X = {.rows = 1, .cols = 3, .data = x};
+    Mat T = {.rows = 1, .cols = 1, .data = t};
 
-    float W1[] = {1.0f, 0.0f, 0.0f, 1.0f};
-    float b1[] = {0.0f, 0.0f};
-    float H1[2];
+    /* layer 1: 3 inputs, 2 neurons */
+    float w1[] = {1.0f, -2.0f, 3.0f, 2.0f, -1.0f, -4.0f};
+    float b1[] = {1.0f, 2.0f};
+    float h1[2], d1[2], dw1[6], db1[2], at1[3], wt1[6];
 
-    float W2[] = {10.0f, 0.0f, 1.0f, 10.0f};
-    float b2[] = {1.0f, 2.0f};
-    float H2[2];
-    float D2[2];
+    /* layer 2 (output): 2 inputs, 1 neuron */
+    float w2[] = {0.5f, -1.0f};
+    float b2[] = {0.5f};
+    float h2[1], d2[1], dw2[2], db2[1], at2[2], wt2[2];
 
-    Layer net[3] = {
+    Layer layers[NUM_LAYERS] = {
         {
-            .W = {.rows = 2, .cols = 2, .data = W0},
-            .b = {.rows = 1, .cols = 2, .data = b0},
-            .H = {.rows = 1, .cols = 2, .data = H0},
-            .relu = true
+            .W     = {.rows = 3, .cols = 2, .data = w1},
+            .b     = {.rows = 1, .cols = 2, .data = b1},
+            .H     = {.rows = 1, .cols = 2, .data = h1},
+            .relu  = true,
+            .delta = {.rows = 1, .cols = 2, .data = d1},
+            .dW    = {.rows = 3, .cols = 2, .data = dw1},
+            .db    = {.rows = 1, .cols = 2, .data = db1},
+            .AT    = {.rows = 3, .cols = 1, .data = at1},
+            .WT    = {.rows = 2, .cols = 3, .data = wt1}
         },
         {
-            .W = {.rows = 2, .cols = 2, .data = W1},
-            .b = {.rows = 1, .cols = 2, .data = b1},
-            .H = {.rows = 1, .cols = 2, .data = H1},
-            .relu = true
-        },
-        /* output layer */
-        {
-            .W = {.rows = 2, .cols = 2, .data = W2},
-            .b = {.rows = 1, .cols = 2, .data = b2},
-            .H = {.rows = 1, .cols = 2, .data = H2},
-            .delta = {.rows = 1, .cols = 2, .data = D2},
-            .relu = false
-        },
+            .W     = {.rows = 2, .cols = 1, .data = w2},
+            .b     = {.rows = 1, .cols = 1, .data = b2},
+            .H     = {.rows = 1, .cols = 1, .data = h2},
+            .relu  = false,
+            .delta = {.rows = 1, .cols = 1, .data = d2},
+            .dW    = {.rows = 2, .cols = 1, .data = dw2},
+            .db    = {.rows = 1, .cols = 1, .data = db2},
+            .AT    = {.rows = 2, .cols = 1, .data = at2},
+            .WT    = {.rows = 1, .cols = 2, .data = wt2}
+        }
     };
 
-    if (!forward(net, 3, &X)) {
-        return 1;
+    Layer *out = &layers[NUM_LAYERS - 1];
+    const float lr = 0.01f;
+    const size_t steps = 50;
+    float loss;
+
+    /* training loop */
+    for (size_t i = 0; i < steps; i++) {
+        if (!forward(layers, NUM_LAYERS, &X) ||
+            !mse_loss(&out->H, &T, &loss) ||
+            !output_error(out, &T) ||
+            !backward(layers, NUM_LAYERS, &X) ||
+            !update(layers, NUM_LAYERS, lr)) {
+            printf("Fail at step %zu\n", i);
+            return 1;
+        }
+
+        if (i % 10 == 0) {
+            printf("step %zu  loss %f\n", i, loss);
+        }
     }
 
-    printf("prediction: %f %f\n", H2[0], H2[1]);
-
-    float target[] = {1.0f, 5.0f};
-    Mat T = {.rows = 1, .cols = 2, .data = target};
-
-    float mse = mean_square_error(&H2[0], &target[0], 2);
-    printf("mse = %f\n", mse);
-
-    if (!output_error(&net[2], &T)) {
+    /* final prediction with the trained weights */
+    if (!forward(layers, NUM_LAYERS, &X)) {
+        printf("Fail\n");
         return 1;
     }
-
-    printf("output error: %f %f\n", D2[0], D2[1]);
+    printf("prediction %f  target %f\n", out->H.data[0], T.data[0]);
 
     return 0;
 }
