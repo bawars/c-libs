@@ -1,7 +1,7 @@
 #include "matrix.h"
 
-/* Library for matrix multiplication. 
- * (mxn) (pxq) for any integers m,n,p,q*/
+/* Library for matrix multiplication, addition
+and other matrix-helper tasks. */
 
 static bool mat_is_valid(const Mat *matrix)
 {
@@ -228,4 +228,34 @@ bool mat_sum_rows(const Mat *A, Mat *out)
 	}
 
 	return true;
+}
+
+/* Dynamically allocate memory for a Mat struct */
+bool mat_new(Mat *m, size_t rows, size_t cols)
+{
+    if (!m || rows == 0 || cols == 0) {
+        return false;
+    }
+    float *data = calloc(rows*cols, sizeof(float));
+    if (!data) {
+        return false;
+    }
+
+    m->rows = rows;
+    m->cols = cols;
+    m->data = data;
+
+    return true;
+}
+
+void mat_free(Mat *m)
+{
+	if (!m) {
+		return;
+	}
+
+	free(m->data);
+	m->data = NULL;
+	m->rows = 0;
+	m->cols = 0;
 }
